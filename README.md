@@ -29,7 +29,7 @@ In the notebook, `train('config/shakespeare.py')` (from `dashboard.py`) runs tra
 | GPU / precision | assumes A100, bfloat16, `torch.compile` | detects the GPU: T4 → float16 with GradScaler, compile off by default, a clear error on unsupported GPUs (P100) |
 | Run length | fixed iteration count | **`max_minutes` time limit**: the run always stops in time, and the learning rate decays against whichever runs out first, iterations or minutes, so a slow GPU still ends with a finished model |
 | Evaluation | 200 batches per eval (slow on a T4) | 50 batches, plus a **text sample at every eval** so students watch the model learn |
-| Logging | wandb | `out_dir/log.json` → the notebook plots the loss curve |
+| Logging | wandb | `out_dir/log.json` and `live.json` → the live dashboard |
 | Data | downloads at runtime, needs `requests` | Shakespeare is in the repo; `data/prepare_char.py <folder>` works on any text file |
 | Code size | DDP, GPT-2 finetuning, OpenWebText | single GPU and character-level only, with more comments for beginners |
 
