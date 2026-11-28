@@ -39,6 +39,8 @@ log_interval = 50        # how often to print the training loss
 init_from = 'scratch'    # 'scratch' or 'resume' (continue from out_dir/ckpt.pt)
 sample_during_training = True  # print a short sample at every eval
 sample_chars = 200       # length of those samples
+telemetry = True         # write <out_dir>/live.json for the live dashboard (dashboard.py)
+telemetry_interval = 10  # record the training loss every N iterations
 # data
 dataset = 'shakespeare_char'   # folder inside data/
 batch_size = 64          # how many text snippets per training step
@@ -190,6 +192,66 @@ if checkpoint is not None:
 checkpoint = None
 
 raw_model = model
+
+# ---- telemetry for the live dashboard ---------------------------------------
+# A small JSON file the dashboard polls. It never affects training: any error here is ignored.
+live_path = os.path.join(out_dir, 'live.json')
+live = {
+    'status': 'running',
+    'model': {'params': raw_model.get_num_params(), 'n_layer': n_layer, 'n_head': n_head, 'n_embd': n_embd,
+              'block_size': block_size, 'vocab_size': meta_vocab_size, 'dataset': dataset},
+    'run': {'device': torch.cuda.get_device_name() if device_type == 'cuda' else device_type.upper(),
+            'dtype': dtype, 'tokens_per_iter': tokens_per_iter, 'max_iters': max_iters,
+            'max_minutes': max_minutes, 'learning_rate': learning_rate, 'min_lr': min_lr,
+            'eval_interval': eval_interval},
+    'progress': {'iter': iter_num, 'elapsed_min': 0.0, 'ms_per_iter': None, 'lr': 0.0},
+    'train_curve': [],   # [iter, loss]
+    'lr_curve': [],      # [iter, lr]
+    'evals': [],         # {iter, train, val, minutes, confidence}
+    'samples': [],       # {iter, text}
+    'probe': None,       # per-character confidence on a fixed piece of validation text
+}
+
+# a fixed snippet of validation text, starting at a line break, used to probe the model
+_nl = encode('\n')[0] if '\n' in meta['stoi'] else None
+_start = 0
+if _nl is not None:
+    _hits = np.nonzero(np.asarray(val_data[:5000]) == _nl)[0]
+    _start = int(_hits[0]) + 1 if len(_hits) else 0
+probe_ids = np.asarray(val_data[_start:_start + min(180, block_size) + 1]).astype(np.int64)
+
+def write_live():
+    if not telemetry:
+        return
+    try:
+        tmp = live_path + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(live, f)
+        os.replace(tmp, live_path)
+    except OSError:
+        pass
+
+@torch.no_grad()
+def run_probe():
+    """How much probability does the model give to each *correct* next character?"""
+    x = torch.from_numpy(probe_ids[:-1])[None].to(device)
+    y = torch.from_numpy(probe_ids[1:])[None].to(device)
+    raw_model.eval()
+    with ctx:
+        logits, _ = raw_model(x, y)
+    raw_model.train()
+    probs = torch.softmax(logits[0].float(), dim=-1)
+    p_correct = probs.gather(1, y[0][:, None])[:, 0]
+    top_p, top_i = probs[-1].topk(min(6, probs.size(-1)))
+    return {
+        'text': decode(probe_ids.tolist()),
+        'p': [round(v, 3) for v in p_correct.tolist()],
+        'next': {'target': decode([int(probe_ids[-1])]),
+                 'top': [[decode([i]), round(p, 4)] for i, p in zip(top_i.tolist(), top_p.tolist())]},
+        'accuracy': float((probs.argmax(-1) == y[0]).float().mean()),
+        'confidence': float(p_correct.mean()),
+    }
+print(f"[telemetry] {os.path.abspath(live_path)}")
 if compile:
     print("compiling the model... (takes about a minute)")
     model = torch.compile(model)
@@ -252,8 +314,20 @@ def evaluate_and_maybe_save(elapsed_min):
         print(f"  new best! saved checkpoint to {out_dir}/ckpt.pt")
     with open(os.path.join(out_dir, 'log.json'), 'w') as f:
         json.dump(history, f)
-    if sample_during_training:
-        print("--- sample ---" + make_sample(sample_chars).rstrip() + "\n--------------")
+    sample = make_sample(sample_chars) if sample_during_training else None
+    if sample is not None:
+        print("--- sample ---" + sample.rstrip() + "\n--------------")
+    if telemetry:
+        try:
+            live['probe'] = run_probe()
+            live['probe']['iter'] = iter_num
+            live['evals'].append({**history[-1], 'confidence': live['probe']['confidence']})
+            if sample is not None:
+                live['samples'].append({'iter': iter_num, 'text': sample})
+        except Exception as e:  # never let the dashboard break training
+            print(f"(telemetry skipped: {e})")
+        live['progress'].update(iter=iter_num, elapsed_min=elapsed_min)
+        write_live()
 
 # ---- training loop ----------------------------------------------------------
 print(f"\nTraining for up to {max_iters} iterations"
@@ -308,9 +382,17 @@ while True:
             left = min(left_by_iters, max_minutes - elapsed_min) if max_minutes > 0 else left_by_iters
             eta = f", ~{max(left, 0):.1f} min left"
         print(f"iter {iter_num}: loss {lossf:.4f}, {dt_ms:.0f} ms/iter, lr {lr:.2e}{eta}")
+    if telemetry and iter_num % telemetry_interval == 0:
+        live['train_curve'].append([iter_num, round(loss.item() * gradient_accumulation_steps, 4)])
+        live['lr_curve'].append([iter_num, lr])
+        live['progress'].update(iter=iter_num, elapsed_min=elapsed_min, ms_per_iter=running_ms, lr=lr)
+        write_live()
     iter_num += 1
     local_iter += 1
 
 total = (time.time() - start_time) / 60
+live['status'] = 'done'
+live['progress'].update(iter=iter_num, elapsed_min=total)
+write_live()
 print(f"\nDone! {iter_num} iterations in {total:.1f} minutes. Best val loss: {best_val_loss:.4f}")
 print(f"Checkpoint: {out_dir}/ckpt.pt   Loss log: {out_dir}/log.json")

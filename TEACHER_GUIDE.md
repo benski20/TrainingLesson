@@ -14,7 +14,7 @@
 |---|---|---|
 | 0–5 | Open Kaggle, import the notebook, set **GPU T4 x2** and **Internet On** | What is a language model? It predicts the next token. |
 | 5–8 | Steps 1–3: check the GPU, clone, look at the data, tokenize | Tokenization: text → numbers. Our vocabulary is just 65 characters. |
-| 8–25 | **Step 4: start training** (≈15 min, never more than 18) | While it trains: what the loss means (4.17 = random guessing), training vs. validation data, parameters, and what *attention* does. Point out the samples as they improve: random letters → spaces and words → speaker names → play format. |
+| 8–25 | **Step 4: start training** (≈15 min, never more than 18). Project one student's live dashboard | While it trains: what the loss means (4.17 = random guessing), training vs. validation data, parameters, and what *attention* does. On the dashboard: the loss dropping below the random-guess line, the right answer climbing into the top guesses, names lighting up first in the confidence panel, and samples improving from random letters to words, speaker names, and play format. |
 | 25–30 | Steps 5–6: plot the loss, generate text | Read the loss curve. Is it overfitting? |
 | 30–45 | Step 7 experiments: temperature (A), prompts (B), then **either** small model (C, 5 min) **or** own text (D, 6 min) | Temperature and randomness. Scale: compare the small and large models. Data shapes behavior. |
 | 45–50 | Discussion questions at the bottom of the notebook | From this 10M-parameter model to models with hundreds of billions of parameters. |

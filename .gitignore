@@ -4,3 +4,4 @@ __pycache__/
 out*/
 .ipynb_checkpoints/
 data/my_text/input.txt
+train_output.txt

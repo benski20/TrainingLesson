@@ -18,6 +18,10 @@ python train.py config/shakespeare.py
 python sample.py --out_dir=out-shakespeare --start="ROMEO:"
 ```
 
+## Live training dashboard
+
+In the notebook, `train('config/shakespeare.py')` (from `dashboard.py`) runs training and draws a live panel that refreshes every 2 seconds. It shows the loss curves against the random-guess baseline, the model's top next-character guesses, the learning-rate schedule, per-character confidence on held-out text, and a timeline of generated samples. It uses plain HTML/SVG with no extra packages. `show('out-shakespeare')` re-draws a finished run. `train.py` feeds it by writing `<out_dir>/live.json` (turn this off with `--telemetry=False`).
+
 ## What changed from nanoGPT
 
 | | nanoGPT | This repo |
